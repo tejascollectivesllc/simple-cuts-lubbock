@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Approve Reviews | Simple Cuts of Lubbock</title>
+<link rel="icon" href="images/favicon.png">
+<style>
+  :root{--bg:#142e14;--panel:#1b3c1b;--deep:#0f240f;--lime:#8fe61a;--ink:#0b1a09;--line:rgba(255,255,255,.12);--mute:rgba(238,243,234,.7)}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:#eef3ea;font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:22px 16px 60px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:22px}
+  header img{height:44px}
+  h1{margin:0 0 4px;font-size:24px}
+  h2{margin:30px 0 12px;font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:var(--lime)}
+  p.note{margin:0;color:var(--mute);font-size:15px}
+  .login,.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .login{display:grid;gap:12px;max-width:420px}
+  input{width:100%;padding:13px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:var(--deep);color:#fff;font:inherit}
+  button{font:700 15px/1 system-ui,sans-serif;padding:12px 16px;border-radius:999px;border:2px solid transparent;cursor:pointer}
+  .go{background:var(--lime);color:var(--ink)}
+  .ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.35)}
+  .del{background:transparent;color:#ff9b8c;border-color:rgba(255,155,140,.5)}
+  .list{display:grid;gap:12px}
+  .card .top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .stars{color:var(--lime);letter-spacing:2px}
+  .meta{color:var(--mute);font-size:14px}
+  .card blockquote{margin:10px 0 14px}
+  .btns{display:flex;gap:8px;flex-wrap:wrap}
+  .empty{color:var(--mute);font-style:italic}
+  .err{color:#ff9b8c;font-weight:600}
+  .out{background:none;border:0;color:var(--mute);text-decoration:underline;padding:0;font-weight:400}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1>Review approvals</h1><p class="note">New reviews stay hidden until you approve them.</p></div>
+    <img src="images/logo-light.png" alt="Simple Cuts">
+  </header>
+
+  <form class="login" id="login" hidden>
+    <label for="key">Passcode</label>
+    <input id="key" type="password" autocomplete="current-password" required>
+    <button class="go" type="submit">Open</button>
+    <p class="err" id="loginErr" hidden>That passcode didn't work.</p>
+  </form>
+
+  <main id="app" hidden>
+    <h2>Waiting for approval</h2>
+    <div class="list" id="pending"></div>
+    <h2>Live on the website</h2>
+    <div class="list" id="live"></div>
+    <p style="margin-top:30px"><button class="out" id="logout" type="button">Log out of this phone</button></p>
+  </main>
+</div>
+<script>
+(() => {
+  const K = 'sc-review-key';
+  const $ = (id) => document.getElementById(id);
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const api = (opts = {}) => fetch('/api/reviews', { ...opts, headers: { 'Content-Type': 'application/json', 'x-admin-key': localStorage.getItem(K) || '' } });
+
+  const card = (r) => `
+    <article class="card" data-id="${esc(r.id)}">
+      <div class="top"><span class="stars">${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</span>
+        <span class="meta">${esc(new Date(r.created).toLocaleString())}</span></div>
+      <blockquote>“${esc(r.text)}”</blockquote>
+      <p class="meta"><b style="color:#fff">${esc(r.name)}</b>${r.town ? ' · ' + esc(r.town) : ''}</p>
+      <div class="btns">
+        ${r.status === 'approved'
+          ? '<button class="ghost" data-act="hide">Take down</button>'
+          : '<button class="go" data-act="approve">Approve</button>'}
+        <button class="del" data-act="delete">Delete</button>
+      </div>
+    </article>`;
+
+  async function load() {
+    const res = await api();
+    const data = res.ok ? await res.json() : null;
+    if (!data || data.admin !== true) {
+      $('login').hidden = false; $('app').hidden = true;
+      $('loginErr').hidden = !localStorage.getItem(K);
+      return;
+    }
+    const list = data.reviews;
+    $('login').hidden = true; $('app').hidden = false;
+    const p = list.filter((r) => r.status !== 'approved'), l = list.filter((r) => r.status === 'approved');
+    $('pending').innerHTML = p.map(card).join('') || '<p class="empty">Nothing waiting. You\'re all caught up.</p>';
+    $('live').innerHTML = l.map(card).join('') || '<p class="empty">No reviews live yet.</p>';
+  }
+
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act]'); if (!b) return;
+    const id = b.closest('.card').dataset.id, act = b.dataset.act;
+    if (act === 'delete' && !confirm('Delete this review for good?')) return;
+    b.disabled = true;
+    const res = await api({ method: 'POST', body: JSON.stringify({ action: act, id }) });
+    if (!res.ok) alert('That didn\'t work. Please try again.');
+    load();
+  });
+
+  $('login').addEventListener('submit', (e) => { e.preventDefault(); localStorage.setItem(K, $('key').value.trim()); load(); });
+  $('logout').addEventListener('click', () => { localStorage.removeItem(K); location.reload(); });
+
+  if (localStorage.getItem(K)) load(); else $('login').hidden = false;
+})();
+</script>
+</body>
+</html>
